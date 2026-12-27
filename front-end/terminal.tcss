@@ -1,0 +1,163 @@
+$ink: #e6edf5;
+$mint: #73dfc1;
+$muted: #9aaabe;
+$surface-agent: #192232;
+
+Screen {
+    background: #101622;
+    color: $ink;
+}
+
+#header {
+    height: 3;
+    padding: 1 2;
+    background: $surface-agent;
+}
+
+#brand { width: auto; }
+#project {
+    color: $muted;
+    margin: 0 2;
+    width: 1fr;
+    text-overflow: ellipsis;
+    text-wrap: nowrap;
+}
+#model {
+    width: auto;
+    max-width: 46%;
+    text-align: right;
+    color: $mint;
+}
+
+#transcript {
+    padding: 0 2;
+    scrollbar-size: 1 1;
+    scrollbar-color: #476076;
+    scrollbar-background: #101622;
+}
+
+#welcome {
+    height: 1fr;
+    min-height: 13;
+    align: center middle;
+}
+#robot {
+    width: 32;
+    height: 5;
+    text-align: center;
+    color: $mint;
+}
+#greeting {
+    width: 32;
+    text-align: center;
+    text-style: bold;
+    margin: 1 0;
+}
+#welcome Button {
+    width: 32;
+    height: 1;
+    margin-bottom: 1;
+    border: none;
+    background: $surface-agent;
+    color: #b7cafa;
+    text-style: none;
+}
+#welcome Button:hover, #welcome Button:focus {
+    color: #101622;
+    background: $mint;
+}
+
+.turn {
+    height: auto;
+    padding: 1 0;
+}
+.subagent {
+    height: auto;
+    margin: 1 0 0 3;
+    border-left: solid #73dfc1;
+}
+.question {
+    background: $surface-agent;
+    border-left: thick #9dafff;
+    color: $ink;
+    padding: 0 1;
+}
+.author {
+    color: $mint;
+    text-style: bold;
+    margin-top: 1;
+}
+.model-call {
+    margin-top: 1;
+    color: #b7cafa;
+    text-style: bold;
+}
+.tool-call, .result {
+    height: auto;
+    margin-left: 3;
+    padding: 0 1;
+    border-left: thick #405269;
+    background: $surface-agent;
+}
+.tool-call {
+    margin: 1 0 0 3;
+    color: #ffd58a;
+    text-style: bold;
+}
+.result { color: #c6d3e2; }
+.result-label { color: $mint; }
+.result Button {
+    border: none;
+    height: 1;
+    color: $mint;
+    background: transparent;
+}
+.result Button:hover, .result Button:focus {
+    background: #304357;
+}
+Markdown {
+    background: transparent;
+    color: $ink;
+    padding: 0 0 0 3;
+    margin: 0;
+}
+.usage, .error {
+    margin: 1 0 0 3;
+    color: $muted;
+}
+.error { color: #ffaba2; }
+
+#activity {
+    color: #ffd58a;
+    padding-left: 3;
+}
+#prompt {
+    height: auto;
+    min-height: 4;
+    max-height: 8;
+    margin: 0 1;
+    padding: 0 1;
+    background: $surface-agent;
+    border: round #405269;
+    border-title-color: $mint;
+    border-subtitle-color: $muted;
+}
+#prompt:focus { border: round $mint; }
+#keys {
+    height: auto;
+    color: $muted;
+    padding: 0 2 1 2;
+}
+
+Screen.compact {
+    #header { height: 1; padding: 0 2; }
+    #welcome { min-height: 8; }
+    #robot { display: none; }
+    #keys { padding: 0 2; }
+}
+
+Screen.narrow {
+    #project { display: none; }
+    #brand { width: 1fr; }
+    #welcome > * { max-width: 100%; }
+}
