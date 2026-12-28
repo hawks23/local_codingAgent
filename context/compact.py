@@ -2,7 +2,7 @@
 
 from ollama import Client, ResponseError
 
-from history import estimate
+from context.history import estimate
 
 # The two thresholds follow stage 14 of avbiswas/neural-code.
 COMPACT_AT = 0.85

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from ollama import ChatResponse
 
-from history import CAP, STUB, ToolHistory, estimate
+from context.history import CAP, STUB, ToolHistory, estimate
 from tools import sandbox
 
 
@@ -52,7 +52,7 @@ class HistoryTests(unittest.TestCase):
         other.sweep()
 
     def test_unavailable_scratch_still_returns_preview(self):
-        with patch("history.run_file_tool", return_value="Error running save_output"):
+        with patch("context.history.run_file_tool", return_value="Error running save_output"):
             result = self.history.cap("x" * (CAP + 1))
         self.assertTrue(result.startswith("x" * CAP))
         self.assertIn("could not be saved", result)
@@ -129,7 +129,7 @@ class HistoryTests(unittest.TestCase):
             patch.object(agent, "CONTEXT_WINDOW", 8192),
             patch.object(agent.client, "chat", side_effect=replies) as chat,
             patch.object(agent, "read_file", side_effect=[text, "small result"]),
-            patch("context.git_branch", return_value="test"),
+            patch("context.reminder.git_branch", return_value="test"),
         ):
             agent.generate("Review files", on_event=lambda kind, data: events.append((kind, data)))
 

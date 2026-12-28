@@ -3,8 +3,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 
-from compact import COMPACT_AT
-from history import ToolHistory, estimate
+from context.compact import COMPACT_AT
+from context.history import ToolHistory, estimate
 from tools.bash import BASH_TOOL, bash
 from tools.read_file import READ_FILE_TOOL, read_file
 from tools.read_skill import READ_SKILL_TOOL, SkillLibrary

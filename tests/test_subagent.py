@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from ollama import ChatResponse, ResponseError
 
-import subagent
+from subagents import explorer as subagent
 from tools import sandbox
 
 
@@ -24,7 +24,7 @@ class SubagentTests(unittest.TestCase):
         with patch.dict(os.environ, OLLAMA_MODEL="local", OLLAMA_HOST="http://localhost:11434"):
             import agent
         self.agent = agent
-        self.enterContext(patch("context.git_branch", return_value="test"))
+        self.enterContext(patch("context.reminder.git_branch", return_value="test"))
 
     def test_independent_tasks_overlap_but_reports_stay_in_order(self):
         # Both workers must reach the barrier before either can finish.

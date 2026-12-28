@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from ollama import ChatResponse, ResponseError
 
-from compact import compact, estimate, render, tail_start
+from context.compact import compact, estimate, render, tail_start
 
 
 def reply(content="", calls=(), tokens=100):
@@ -90,7 +90,7 @@ class CompactionTests(unittest.TestCase):
             patch.object(agent.client, "chat", side_effect=replies) as chat,
             patch.object(agent, "read_file", return_value="source code"),
             patch.object(agent, "bash", return_value="/workspace"),
-            patch("context.git_branch", return_value="test"),
+            patch("context.reminder.git_branch", return_value="test"),
         ):
             result = agent.generate("Test app.py", on_event=lambda kind, data: events.append(kind))
 
