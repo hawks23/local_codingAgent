@@ -5,12 +5,33 @@ import unittest
 from importlib import import_module
 from unittest.mock import patch
 
-from textual.widgets import Markdown, Static
+from textual.widgets import Collapsible, Markdown, Static
 
 from tests.test_generation import chunk
 
 
 class TerminalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_progress_updates_one_panel_and_can_be_cleared(self):
+        with patch.dict(os.environ, OLLAMA_MODEL="local", OLLAMA_HOST="http://localhost:11434"):
+            terminal = import_module("front-end.__main__")
+
+        app = terminal.AgentTerminal()
+        async with app.run_test():
+            turn = terminal.Turn("Test my app")
+            await app.transcript.mount(turn)
+            step = {"content": "Run tests", "status": "in_progress"}
+            await turn.show_event("progress", {"todos": [step], "observations": "Test failed"})
+            self.assertIn("0/1", turn.progress.title)
+            turn.progress.collapsed = False
+            step["status"] = "done"
+            await turn.show_event("progress", {"todos": [step], "observations": "Tests passed"})
+            self.assertEqual(len(turn.query(Collapsible)), 1)
+            self.assertFalse(turn.progress.collapsed)
+            self.assertIn("1/1", turn.progress.title)
+            self.assertNotIn("Test failed", turn.details.content)
+            await turn.show_event("progress", {"todos": [], "observations": ""})
+            self.assertFalse(turn.query(Collapsible))
+
     async def test_one_preview_becomes_one_answer(self):
         with patch.dict(os.environ, OLLAMA_MODEL="local", OLLAMA_HOST="http://localhost:11434"):
             import agent

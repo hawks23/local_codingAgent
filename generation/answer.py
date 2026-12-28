@@ -45,8 +45,10 @@ def stopped(draft: str, reason: str, response=None) -> ChatResponse:
 
 def prepare_call(context: PromptContext, tools, todos, tail: str):
     manager = context.manager
-    reminder = environment_reminder(todos.prompt(), manager.prompt())
+    progress = context.progress.prompt(manager.delivery_summary())
+    reminder = environment_reminder(todos.prompt(), manager.prompt(), progress)
     if not tail:
+        manager.emit("progress", {"observations": progress, "todos": todos.items})
         return context.prepare([reminder], tools, continuing=False)
 
     # Disable tools entirely when finishing an answer. Past actions stay in history.

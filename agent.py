@@ -105,6 +105,7 @@ def run_agent(prompt: str, history: ToolHistory, manager: SubagentManager) -> Ch
         context.messages.append(response.message.model_dump(exclude_none=True))
         for function, result in run_tools(response.message.tool_calls, available_tools, skills, on_event):
             on_event("tool_result", result)
+            context.progress.record(function.name, function.arguments, result)
             context.messages.append({
                 "role": "tool",
                 "tool_name": function.name,

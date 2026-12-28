@@ -22,8 +22,8 @@ def git_branch() -> str:
     return result.stdout.strip() or "(detached)"
 
 
-def environment_reminder(todos: str = "", subagents: str = "") -> dict[str, str]:
-    """Refresh the environment, current checklist and active investigations."""
+def environment_reminder(todos: str = "", subagents: str = "", progress: str = "") -> dict[str, str]:
+    """Rebuild live task state each call so compaction cannot overwrite it."""
     content = (
         "<env>\n"
         f"time: {datetime.now():%Y-%m-%d %H:%M}\n"
@@ -32,6 +32,8 @@ def environment_reminder(todos: str = "", subagents: str = "") -> dict[str, str]
         "scratch directory: .tmp/\n"
         "</env>"
     )
+    if progress:
+        content += f"\n<task_state>\n{progress}\n</task_state>"
     if todos:
         content += f"\n<todos>\n{todos}\n</todos>"
     if subagents:

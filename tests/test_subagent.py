@@ -96,6 +96,7 @@ class SubagentTests(unittest.TestCase):
         self.assertEqual(final.count("Report for First question"), 1)
         self.assertEqual(final.count("Report for Second question"), 1)
         self.assertNotIn("<subagents>", final)
+        self.assertIn("Subagent reports delivered: 2/2 (0 failed)", final)
         self.assertNotIn("Premature answer", final)
         self.assertNotIn(("preview", "Premature answer"), events)
         self.assertNotIn("raw ", final)
@@ -169,6 +170,7 @@ class SubagentTests(unittest.TestCase):
             self.assertIn("unavailable", failed)
             self.assertNotIn("OK", failed)
             self.assertEqual(manager.collect_results(), [])
+            self.assertIn("2/2 (1 failed)", manager.delivery_summary())
             self.assertFalse(manager.outstanding())
 
     def test_wait_tool_returns_report_without_a_second_automatic_message(self):

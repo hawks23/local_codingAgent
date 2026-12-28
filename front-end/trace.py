@@ -1,11 +1,12 @@
 """Render one prompt, its model and tool calls, and the final answer."""
 
 import json
+from html import unescape
 from time import monotonic
 
 from textual.app import ComposeResult
 from textual.containers import Vertical
-from textual.widgets import Button, Markdown, Static
+from textual.widgets import Button, Collapsible, Markdown, Static
 
 
 def usage(response: dict, window: int | None = None) -> str:
@@ -117,6 +118,31 @@ class Turn(Vertical):
         self.draft = ""
         self.status = None
         self.budget = {}
+        self.progress = None
+
+    async def show_progress(self, data: dict):
+        """Keep one expandable snapshot under the prompt, even after compaction."""
+        todos = data["todos"]
+        observations = unescape(data["observations"])
+        if not todos and not observations:
+            if self.progress is not None:
+                await self.progress.remove()
+                self.progress = None
+            return
+
+        title = "Task progress"
+        if todos:
+            done = sum(item["status"] == "done" for item in todos)
+            title += f"  ·  {done}/{len(todos)} steps done"
+        lines = [f"[{item['status']}] {item['content']}" for item in todos]
+        if observations:
+            lines.append(observations)
+        if self.progress is None:
+            self.details = Static("", markup=False)
+            self.progress = Collapsible(self.details, title=title)
+            await self.mount(self.progress, after=self.query_one(".question"))
+        self.progress.title = title
+        self.details.update("\n".join(lines))
 
     async def start_call(self, budget: dict):
         self.call_number += 1
@@ -167,7 +193,9 @@ class Turn(Vertical):
 
     async def show_event(self, kind: str, data) -> None:
         """Append events in the order they happen, including multiple tools per reply."""
-        if kind == "budget":
+        if kind == "progress":
+            await self.show_progress(data)
+        elif kind == "budget":
             await self.start_call(data)
         elif kind == "preview":
             await self.show_preview(data)

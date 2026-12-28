@@ -80,6 +80,14 @@ class SubagentManager:
                 lines.append(f"- [{status}] {task_id}: {task.description}")
         return "\n".join(lines)
 
+    def delivery_summary(self) -> str:
+        """Count automatic and explicit deliveries without repeating the reports."""
+        if not self.tasks:
+            return ""
+        delivered = [task for task in self.tasks.values() if task.delivered]
+        failed = sum(task.status == "failed" for task in delivered)
+        return f"Subagent reports delivered: {len(delivered)}/{len(self.tasks)} ({failed} failed)."
+
     def _deliver(self, task_id: str) -> str:
         """Both automatic collection and explicit waits consume the same report."""
         task = self.tasks[task_id]

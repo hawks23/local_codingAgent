@@ -2,12 +2,14 @@
 
 from .compact import COMPACT_AT, COMPACT_TO, compact, summary_limit
 from .history import ToolHistory, estimate, shorten_edits
+from .progress import TaskProgress
 
 
 class PromptContext:
     def __init__(self, messages, history: ToolHistory, manager):
         self.messages = messages
         self.history = history
+        self.progress = TaskProgress()
         self.manager = manager
         self.window = manager.window
         self.live_start = len(messages)
