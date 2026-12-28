@@ -11,7 +11,7 @@ def event_data(kind: str, data):
     """Serialize parent and subagent events using the same display rules."""
     if kind == "subagent":
         return {**data, "data": event_data(data["kind"], data["data"])}
-    if kind == "response":
+    if kind in ("response", "waiting", "cutoff"):
         return data.model_dump(mode="json", exclude={"message": {"thinking"}})
     if kind == "tool_call":
         return data.model_dump()
@@ -19,7 +19,7 @@ def event_data(kind: str, data):
 
 
 def send_event(kind: str, data) -> None:
-    """Send each completed model reply, tool request, or result immediately."""
+    """Forward previews, completed calls and tool events as they arrive."""
 
     # Prefix each event with its byte count. A single file can exceed the
     # default line length limit of asyncio's pipe reader.

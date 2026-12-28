@@ -117,11 +117,11 @@ class HistoryTests(unittest.TestCase):
 
         def read(path, tokens):
             call = {"function": {"name": "read_file", "arguments": {"path": path}}}
-            return ChatResponse(prompt_eval_count=tokens, message={"role": "assistant", "tool_calls": [call]})
+            return ChatResponse(done=True, prompt_eval_count=tokens, message={"role": "assistant", "tool_calls": [call]})
 
         replies = [
-            read("big.py", 100), read("small.py", 6950),
-            ChatResponse(message={"role": "assistant", "content": "Done"}),
+            [read("big.py", 100)], [read("small.py", 6950)],
+            [ChatResponse(done=True, message={"role": "assistant", "content": "Done"})],
         ]
         events = []
         text = "source code" * 1200

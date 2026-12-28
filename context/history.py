@@ -1,6 +1,7 @@
 """Reduce tool output locally before asking the model to summarize history."""
 
 import json
+from copy import deepcopy
 
 from tools.sandbox import run_file_tool
 
@@ -11,6 +12,33 @@ STUB = 300
 def estimate(messages: list[dict]) -> int:
     """Approximate four characters per token for text Ollama hasn't counted yet."""
     return len(json.dumps(messages, ensure_ascii=False)) // 4
+
+
+def shorten_edits(messages: list[dict]) -> int:
+    """Replace large, successful edit payloads only in the working transcript."""
+    changed = 0
+    for index, message in enumerate(messages):
+        calls = message.get("tool_calls", [])
+        if not calls:
+            continue
+
+        # A previous request or the terminal may still reference the original.
+        updated = deepcopy(message)
+        for offset, call in enumerate(updated["tool_calls"], start=1):
+            function = call["function"]
+            if function["name"] not in ("write_file", "string_replace"):
+                continue
+            result = messages[index + offset]
+            if not result["content"].startswith(("Wrote ", "Replaced ")):
+                continue
+            arguments = function["arguments"]
+            for field in ("content", "old_str", "new_str"):
+                size = len(arguments.get(field, ""))
+                if size > 1000:
+                    arguments[field] = f"[{size} characters omitted. Read the file if needed.]"
+                    changed += 1
+        messages[index] = updated
+    return changed
 
 
 class ToolHistory:

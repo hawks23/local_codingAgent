@@ -8,9 +8,13 @@ from textual.containers import Vertical
 from textual.widgets import Button, Markdown, Static
 
 
-def usage(response: dict) -> str:
+def usage(response: dict, window: int | None = None) -> str:
     """Show the counts reported for this model call, including zeroes."""
     parts = []
+    prompt = response.get("prompt_eval_count")
+    output = response.get("eval_count")
+    if window and prompt is not None and output is not None:
+        parts.append(f"Context {prompt + output:,} / {window:,}")
     for label, field in [
         ("input", "prompt_eval_count"),
         ("output", "eval_count"),
@@ -62,13 +66,29 @@ class ToolResult(Vertical):
 class SubagentTrace(Vertical):
     """Group each explorer's events even when other explorers finish first."""
 
-    def __init__(self, number: str, description: str):
-        heading = f"{number}  Subagent · {description}"
-        super().__init__(Static(heading, markup=False, classes="tool-call"), classes="subagent")
+    def __init__(self, task_id: str, description: str):
+        self.heading = Static("", markup=False, classes="tool-call")
+        super().__init__(self.heading, classes="subagent")
+        self.task_id = task_id
+        self.description = description
+        self.status = "queued"
+        self.started = monotonic()
         self.calls = 0
+        self.update_heading()
+
+    def update_heading(self):
+        elapsed = monotonic() - self.started
+        self.heading.update(
+            f"{self.task_id}  ·  {self.status.capitalize()}  ·  {elapsed:.1f}s  ·  {self.description}"
+        )
 
     async def show_event(self, kind, data):
-        if kind == "response":
+        if kind in ("running", "completed", "failed", "stopped"):
+            self.status = kind
+            self.update_heading()
+            if kind in ("completed", "failed"):
+                await self.mount(ToolResult(data, label="Subagent report"))
+        elif kind == "response":
             self.calls += 1
             counts = usage(data)
             label = f"Exploration call {self.calls}"
@@ -76,7 +96,7 @@ class SubagentTrace(Vertical):
                 label += f"  ·  {counts}"
             await self.mount(Static(label, classes="usage"))
             message = data["message"]
-            # The final report is already displayed as the parent task's result.
+            # The completion event displays the final report.
             if message.get("tool_calls") and message.get("content"):
                 await self.mount(Markdown(message["content"], open_links=False))
         elif kind == "tool_call":
@@ -92,48 +112,92 @@ class Turn(Vertical):
         self.started = monotonic()
         self.call_number = 0
         self.tool_number = 0
-        self.result_number = 0
         self.subagents = {}
+        self.preview = None
+        self.draft = ""
+        self.status = None
+        self.budget = {}
+
+    async def start_call(self, budget: dict):
+        self.call_number += 1
+        self.tool_number = 0
+        self.budget = budget
+        self.call_chars = 0
+        self.status = Static("", classes="usage")
+        self.show_estimate()
+        await self.mount(self.status, before=self.preview)
+
+    def show_estimate(self):
+        # Only visible text can be counted locally while generation is in progress.
+        used = self.budget["input"] + self.call_chars // 4
+        self.status.update(
+            f"Call {self.call_number}  ·  Context ~{used:,} / {self.budget['window']:,}"
+            f"  ·  Output limit {self.budget['generation']:,}"
+        )
+
+    async def show_preview(self, text: str):
+        if self.preview is None:
+            self.preview = Static("", markup=False, classes="preview")
+            await self.mount(self.preview)
+        self.draft += text
+        self.call_chars += len(text)
+        self.preview.update(self.draft)
+        self.show_estimate()
+
+    async def finish_call(self, kind, data):
+        # Replace the live estimate with the numbers from Ollama's final chunk.
+        counts = usage(data, self.budget.get("window"))
+        if kind == "cutoff":
+            self.status.update(f"Call {self.call_number} reached its limit  ·  {counts}")
+            self.status = None
+            return
+
+        if self.preview is not None:
+            await self.preview.remove()
+            self.preview = None
+            self.draft = ""
+
+        if kind == "waiting":
+            self.status.update(f"Call {self.call_number} waiting for reports  ·  {counts}")
+        else:
+            if self.status is not None:
+                await self.status.remove()
+            await self.show_response(data, counts)
+        self.status = None
 
     async def show_event(self, kind: str, data) -> None:
         """Append events in the order they happen, including multiple tools per reply."""
-        if kind == "response":
-            await self.show_response(data)
+        if kind == "budget":
+            await self.start_call(data)
+        elif kind == "preview":
+            await self.show_preview(data)
+        elif kind in ("response", "waiting", "cutoff"):
+            await self.finish_call(kind, data)
         elif kind == "tool_call":
             self.tool_number += 1
             number = f"{self.call_number}.{self.tool_number}"
-            if data["name"] == "task":
-                panel = SubagentTrace(number, data["arguments"].get("description", ""))
-                self.subagents[self.tool_number] = panel
+            arguments = tool_arguments(data["name"], data["arguments"])
+            label = f"{number}  {data['name']}  {arguments}"
+            await self.mount(Static(label, markup=False, classes="tool-call"))
+        elif kind == "subagent":
+            task_id = data["id"]
+            if data["kind"] == "queued":
+                panel = SubagentTrace(task_id, data["data"])
+                self.subagents[task_id] = panel
                 await self.mount(panel)
             else:
-                arguments = tool_arguments(data["name"], data["arguments"])
-                label = f"{number}  {data['name']}  {arguments}"
-                await self.mount(Static(label, markup=False, classes="tool-call"))
-        elif kind == "subagent":
-            panel = self.subagents[data["index"]]
-            await panel.show_event(data["kind"], data["data"])
+                await self.subagents[task_id].show_event(data["kind"], data["data"])
         elif kind == "tool_result":
-            self.result_number += 1
-            panel = self.subagents.get(self.result_number)
-            if panel is not None:
-                await panel.mount(ToolResult(data, label="Subagent report"))
-            else:
-                await self.mount(ToolResult(data))
+            await self.mount(ToolResult(data))
         elif kind == "compaction":
-            await self.mount(Static(data, markup=False, classes="usage"))
+            await self.mount(Static(data, markup=False, classes="usage"), before=self.preview)
 
         # Follow each new step until the final answer is ready.
         self.parent.scroll_end(animate=False)
 
-    async def show_response(self, response: dict) -> None:
-        self.call_number += 1
-        self.tool_number = 0
-        self.result_number = 0
-        self.subagents.clear()
+    async def show_response(self, response: dict, counts: str) -> None:
         message = response["message"]
         content = message.get("content")
-        counts = usage(response)
 
         if message.get("tool_calls"):
             label = f"◇  Model call {self.call_number}"
@@ -149,8 +213,11 @@ class Turn(Vertical):
             summary = f"{elapsed:.1f}s total"
             if counts:
                 summary += f"  ·  {counts}"
+            title = "Final answer" if response.get("done") else "Stopped"
+            if self.call_number:
+                title += f"  ·  Call {self.call_number}"
             await self.mount(
-                Static(f"◆  Final answer  ·  Call {self.call_number}", classes="author"),
+                Static(f"◆  {title}", classes="author"),
                 Markdown(content or "_No answer returned._", open_links=False),
                 Static(summary, classes="usage"),
             )

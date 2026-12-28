@@ -127,7 +127,13 @@ class AgentTerminal(App):
         def show_progress() -> None:
             elapsed = monotonic() - turn.started
             frame = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(elapsed * 10) % 10]
-            self.activity.update(f"{frame}  Working  {elapsed:.1f}s    [dim]Esc to stop[/]")
+            active = []
+            for panel in turn.subagents.values():
+                if panel.status in ("running", "queued"):
+                    panel.update_heading()
+                    active.append(f"{panel.task_id} {panel.status}")
+            status = "  ·  ".join(active)
+            self.activity.update(f"{frame}  Working  {elapsed:.1f}s    [dim]Esc to stop[/]  {status}")
 
         show_progress()
         timer = self.set_interval(0.1, show_progress)
@@ -139,6 +145,9 @@ class AgentTerminal(App):
             await turn.mount(Static(str(error), markup=False, classes="error"))
         finally:
             timer.stop()
+            for panel in turn.subagents.values():
+                if panel.status in ("queued", "running"):
+                    await panel.show_event("stopped", None)
             self.activity.display = False
             self.request = None
             # Start at the top of a long final answer, keeping the trace above it.

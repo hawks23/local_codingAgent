@@ -22,8 +22,8 @@ def git_branch() -> str:
     return result.stdout.strip() or "(detached)"
 
 
-def environment_reminder(todos: str = "") -> dict[str, str]:
-    """Refresh the environment and include the latest checklist only when in use."""
+def environment_reminder(todos: str = "", subagents: str = "") -> dict[str, str]:
+    """Refresh the environment, current checklist and active investigations."""
     content = (
         "<env>\n"
         f"time: {datetime.now():%Y-%m-%d %H:%M}\n"
@@ -34,5 +34,7 @@ def environment_reminder(todos: str = "") -> dict[str, str]:
     )
     if todos:
         content += f"\n<todos>\n{todos}\n</todos>"
+    if subagents:
+        content += f"\n<subagents>\n{subagents}\n</subagents>"
 
     return {"role": "user", "content": content}

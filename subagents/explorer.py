@@ -1,39 +1,14 @@
 """Explore independent questions in private contexts and return short reports."""
 
-from concurrent.futures import ThreadPoolExecutor
-from threading import Lock
-
-from context.compact import COMPACT_AT
 from context.history import ToolHistory, estimate
+from generation.stream import complete_calls
 from tools.bash import BASH_TOOL, bash
 from tools.read_file import READ_FILE_TOOL, read_file
 from tools.read_skill import READ_SKILL_TOOL, SkillLibrary
 
 MAX_TURNS = 12
-MAX_WORKERS = 4
+PROMPT_FRACTION = 0.85
 EXPLORER_TOOLS = [BASH_TOOL, READ_FILE_TOOL, READ_SKILL_TOOL]
-
-TASK_TOOL = {
-    "type": "function",
-    "function": {
-        "name": "task",
-        "description": (
-            "Ask a read-only subagent to investigate one question in a fresh context. "
-            "It sees only your description and returns a short report. For independent "
-            "questions, request multiple task calls together in the same reply."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "description": {
-                    "type": "string",
-                    "description": "A self-contained question, where to look and what to report.",
-                },
-            },
-            "required": ["description"],
-        },
-    },
-}
 
 SYSTEM_PROMPT = """You are a read-only exploration subagent. Answer the assigned question.
 You start in workspace/. The agent's source is one level up, for example ../agent.py.
@@ -59,27 +34,30 @@ def execute(function, skills: SkillLibrary) -> str:
     return f"Blocked: subagents cannot use {function.name}. Only bash, read_file and read_skill are available."
 
 
-def task(description: str, client, model: str, window: int, emit) -> str:
+def task(description: str, client, model: str, window: int, emit, *, stop=None) -> str:
     """Run one bounded exploration without access to the caller's messages or todos."""
-    if not isinstance(description, str) or not description.strip():
-        return "Error: task requires a non-empty description."
-
     skills = SkillLibrary()
     history = ToolHistory()
     messages = [
         {"role": "system", "content": f"{SYSTEM_PROMPT}\n\n{skills.prompt()}".strip()},
         {"role": "user", "content": description},
     ]
-    budget = int(window * COMPACT_AT) - estimate(EXPLORER_TOOLS)
+    budget = int(window * PROMPT_FRACTION) - estimate(EXPLORER_TOOLS)
     report = ""
     try:
         for _ in range(MAX_TURNS):
+            if stop and stop.is_set():
+                return "Stopped."
             response = client.chat(
                 model=model, messages=messages.copy(), tools=EXPLORER_TOOLS,
                 options={"num_ctx": window}, stream=False,
             )
+            if stop and stop.is_set():
+                return "Stopped."
             emit("response", response)
             message = response.message
+            if message.tool_calls and not complete_calls(response, EXPLORER_TOOLS):
+                return "Stopped before executing an incomplete tool request."
             report = message.content or report
             if not message.tool_calls:
                 return report or "The subagent returned no findings."
@@ -87,6 +65,8 @@ def task(description: str, client, model: str, window: int, emit) -> str:
             round_start = len(messages)
             messages.append(message.model_dump(exclude_none=True))
             for call in message.tool_calls:
+                if stop and stop.is_set():
+                    return "Stopped."
                 emit("tool_call", call.function)
                 result = execute(call.function, skills)
                 emit("tool_result", result)
@@ -100,30 +80,3 @@ def task(description: str, client, model: str, window: int, emit) -> str:
         return f"Subagent stopped after {MAX_TURNS} calls. Partial findings: {report or 'None.'}"
     finally:
         history.sweep()
-
-
-def run_tasks(batch, client, model, window, on_event):
-    """Run consecutive tasks together and return reports in the original call order."""
-    event_lock = Lock()
-
-    def explore(index, function):
-        def emit(kind, data):
-            if on_event:
-                # The terminal receives one complete event at a time across all workers.
-                with event_lock:
-                    on_event("subagent", {"index": index, "kind": kind, "data": data})
-
-        description = function.arguments.get("description")
-        return task(description, client, model, window, emit)
-
-    reports = []
-    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-        futures = [pool.submit(explore, index, function) for index, function in batch]
-        for future in futures:
-            try:
-                report = future.result()
-            except Exception as error:
-                # One failed investigation should not discard its siblings' reports.
-                report = f"Subagent failed ({type(error).__name__}): {error}"
-            reports.append(report)
-    return reports

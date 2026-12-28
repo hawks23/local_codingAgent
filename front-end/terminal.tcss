@@ -115,7 +115,7 @@ Screen {
 .result Button:hover, .result Button:focus {
     background: #304357;
 }
-Markdown {
+Markdown, .preview {
     background: transparent;
     color: $ink;
     padding: 0 0 0 3;
