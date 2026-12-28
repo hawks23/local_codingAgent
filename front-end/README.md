@@ -20,8 +20,16 @@ Earlier replies stay on screen for reference until you clear them or quit.
 | Ctrl+L | Clear the transcript while idle |
 | Ctrl+Q | Quit |
 
-Each model call shows its reply and reported token counts. A call marked
-**Tool request only** returned no accompanying text. Tool **2.1** is the
+While Ollama responds, the terminal shows the estimated context usage and
+output limit. The estimate includes visible text as it arrives. Private reasoning
+stays out of the preview. At the end of each call, Ollama's reported input and
+output counts replace the estimate.
+
+A length cutoff can trigger up to three text-only continuations. One live
+preview becomes one formatted answer. **Stopped** marks an incomplete answer
+and explains why the agent could not continue.
+
+A call marked **Tool request only** returned no accompanying text. Tool **2.1** is the
 first tool requested by model call 2. Its arguments appear before it runs,
 followed by its result. Select **Show full result** to expand a long preview.
 Preview limits only affect the display. The trace keeps the original results
@@ -30,29 +38,38 @@ even when the agent later summarizes its working history.
 The final answer has its own heading. Elapsed time covers the whole request.
 Cached tokens appear only when the client reports them.
 
+## Following progress
+
+Expand **Task progress** under a prompt to see the latest checklist, edited
+and read paths, recent command outcomes and subagent report counts. The same
+panel updates in place. If a command fails, its last error line stays visible
+across compaction until the command succeeds or newer failures displace it.
+This record belongs to one request.
+
 ## Reading parallel investigations
 
-Each `task` call has a separate subagent panel. If the main agent requests
-two investigations in its first reply, look for **1.1** and **1.2**. Each
-panel tracks its own model calls, token counts and tool results. The main
-agent receives just the reports, in request order.
+The `task` tool immediately returns an ID such as `agent_01`. Each panel
+keeps that ID across main-agent calls and shows elapsed time, status, model
+calls, token counts and tool results. Three investigations can run at once.
+Further tasks display **Queued** until a worker is free. Press **Esc** to
+stop the request and its background investigations.
 
 ```mermaid
 sequenceDiagram
     participant UI as Terminal
     participant Main as Main agent
-    participant A as Subagent 1.1
-    participant B as Subagent 1.2
+    participant A as agent_01
+    participant B as agent_02
     UI->>Main: Investigate two parts of the code
-    par First question
-        Main->>A: Trace context compaction
-        A-->>UI: Calls and results for panel 1.1
-        A-->>Main: Report on compaction
-    and Second question
-        Main->>B: Trace history trimming
-        B-->>UI: Calls and results for panel 1.2
-        B-->>Main: Report on trimming
-    end
+    Main->>A: Start compaction investigation
+    Main->>B: Start history investigation
+    Main->>Main: Inspect the main loop
+    B-->>UI: Completed
+    B-->>Main: Report before next inference
+    Main->>Main: Use findings from agent_02
+    Main->>A: Wait only if blocked
+    A-->>UI: Completed
+    A-->>Main: Report on compaction
     Main-->>UI: Answer using both reports
 ```
 
@@ -64,24 +81,24 @@ it sends to Ollama in three steps.
 1. For results over 10,000 characters, keep the first 10,000 and save the
    complete text under `workspace/.tmp/`. The agent can inspect sections with
    `sed`, `tail` or `grep` until the request ends.
-2. When the next prompt would exceed 85% of the context window, shorten
-   older results the model has already seen to 300-character previews.
-3. If necessary, remove inline output oldest first. Keep each tool call paired
-   with its result and preserve references to saved files. If a batch of new
-   results is too large, save those that need to be removed before the next call.
+2. Above 75% of the context window, shorten large successful edit arguments
+   and older tool results. The main agent aims for 55% of the window including
+   the instructions, goal, tools and live progress.
+3. When needed, summarize earlier exchanges and keep recent calls paired with
+   their results. If the prompt still exceeds 75%, remove inline results oldest
+   first and save oversized new results for later inspection.
 
-If these steps still leave too much history, the same model summarizes older
-work without tools. Recent complete exchanges have a 35% budget. The system
-prompt stays in place and the current checklist is added again on the next call.
+Answer continuations can summarize all earlier tool rounds. The system prompt
+and original goal stay in place and the progress record is refreshed.
 The trace reports each reduction. Temporary output files are cleaned up when
 the request finishes. Other scratch files are left alone.
 
 The default window is 8,192 tokens. Set `CONTEXT_WINDOW` in the project
-`.env` to change the window for both Ollama calls. Compaction works within
+`.env` to change the window for Ollama calls. See the [budget calculation](../README.md#how-long-tasks-fit-in-context). Compaction works within
 one running request. Each new prompt still starts fresh.
 
 ## Terminal source
 
 The layout and key bindings live in `__main__.py`, the colors and spacing in
 `terminal.tcss`, and the transcript widgets in `trace.py`. The process in
-`request.py` forwards events from the agent to the terminal.
+`request.py` forwards events from the agent to the terminal. The plain `agent.py` example uses `console.py`.

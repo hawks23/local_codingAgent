@@ -53,23 +53,37 @@ request, **Ctrl+J** for a newline or **Ctrl+Q** to quit.
 
 The [terminal](front-end/request.py) starts a separate process for each
 prompt. The [agent loop](agent.py) loads skill descriptions once, then
-appends a fresh [environment reminder](context.py) and any active checklist
-to each model request. A reply with no tool calls ends the loop.
+appends a fresh [environment reminder](context/reminder.py), checklist and active
+subagent status to each model request. Only complete tool batches run. A
+plain answer can span several calls once all reports have arrived.
 
 ```mermaid
 flowchart TD
     UI["Terminal prompt"] --> Agent["Main agent"]
-    Agent --> Model["Ollama"]
-    Model --> Decision{"Tool calls?"}
-    Decision -->|No| Answer["Final answer in the terminal"]
+    Agent --> Budget{"Enough room after trimming?"}
+    Budget -->|No| Stop["Show partial answer and reason"]
+    Budget -->|Yes| Model["Stream from Ollama"]
+    Model --> Complete{"Complete tool batch or text?"}
+    Complete -->|No| Stop
+    Complete -->|Yes| Decision{"Tool calls?"}
+    Decision -->|No| Pending{"Unseen reports?"}
+    Pending -->|No| End{"Plain answer cut short?"}
+    End -->|No| Answer["Final answer in the terminal"]
+    End -->|Yes| Resume["Save draft and recheck budget without tools"]
+    Resume --> Budget
+    Pending -->|Yes| Wait["Wait for the next report"]
+    Wait --> Agent
     Decision -->|Yes| Dispatch["Tool dispatcher"]
     Dispatch --> Files["Sandboxed shell and files"]
     Dispatch --> Plan["Skills and checklist"]
-    Dispatch --> Tasks["Up to 4 read-only subagents"]
+    Dispatch --> Tasks["Background task manager"]
     Files --> Results["Tool results"]
     Plan --> Results
-    Tasks -->|Reports only| Results
-    Results --> History["Update working history"]
+    Tasks -->|Immediate task ID| Results
+    Tasks -->|Up to three workers| Workers["Read-only investigations"]
+    Workers -->|Reports as available| Agent
+    Results --> Progress["Record outcomes before trimming"]
+    Progress --> History["Update working history"]
     History --> Agent
 ```
 
@@ -81,7 +95,8 @@ flowchart TD
 | `string_replace` | Apply an exact edit. A match must be unique unless all matches are requested. |
 | `write_todos` | Track milestones for complex requests. Each update replaces the full list. |
 | `read_skill` | Load instructions for a named skill on demand. |
-| `task` | Delegate a self-contained research question to a separate agent. |
+| `task` | Start a background investigation and get a task ID immediately. |
+| `wait_for_agent` | Wait for a specific task ID or `all` when further work depends on the findings. |
 
 ## Sandbox boundaries
 
@@ -120,46 +135,81 @@ subagent returns any partial findings and stops.
 
 Try this prompt in the terminal.
 
-> Issue two task calls together. Ask one subagent to trace compaction in
-> ../compact.py and the other to trace tool output trimming in ../history.py.
-> Explain how the two work together in ../agent.py.
+> Start two background tasks. Ask one subagent to trace compaction in
+> ../context/compact.py and the other to trace output trimming in ../context/history.py.
+> While they run, inspect ../agent.py yourself. Use their reports to explain
+> when a model call for summarization can be avoided.
 
-Up to four consecutive `task` calls in one reply run at a time. Additional
-calls wait for a free worker. Reports return in request order. Other tools
-run sequentially so edits cannot overlap a batch of investigations.
+The [manager](subagents/manager.py) runs three investigations at a time and
+queues the rest. The main agent can keep working across model calls. Each
+worker reads the same workspace, so recheck findings about files edited
+while the worker was running.
+
+The `<subagents>` reminder lists active investigations. Each finished report
+or error enters the main history once, either as a `<subagent_result>` before
+the next model call or through an explicit wait. For example,
+`wait_for_agent("agent_02")` waits for just that task. If the main agent
+tries to finish early, it resumes with the next available report.
 
 Ollama can queue simultaneous requests. For concurrent model inference,
 set `OLLAMA_NUM_PARALLEL=2` in the Ollama server environment and restart
 the server if needed. Higher parallelism uses more memory. See the
 [Ollama FAQ](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests).
 
+## Tracking a task
+
+Each request has a [progress record](context/progress.py) outside the conversation
+history. Expand **Task progress** under the terminal prompt to inspect it alongside
+the current checklist. The agent sees the same observations in `<task_state>`
+on each call, including calls after a summary.
+
+The record keeps the six most recently edited paths, three recent reads, three
+successful commands and three recent failures. It captures the last error line
+before trimming tool output. A successful retry of the same command clears its
+failure. Running `ls` after a failed test leaves the test failure visible. For file
+operations a retry is matched by tool and path. The background manager supplies
+the delivered and failed report counts separately from the active worker list.
+
+The optional `<todos>` checklist supplies completed, active and pending steps.
+Only the agent updates the checklist. A successful file write does not prove a
+step is complete. These records last until the request ends.
+
 ## How long tasks fit in context
 
-The terminal keeps the full tool trace. [History management](history.py)
-limits how much of that trace goes back to Ollama. The agent reserves space
-for tool definitions and the next reminder, using the last measured prompt
-count and estimates for the new messages.
+Before every main call, including the first, the [budget](context/budget.py)
+estimates tokens for the system instructions, original goal, history, tools and
+live reminders. It uses roughly four characters per token and adds any previous
+underestimate measured by Ollama. Above 75% of the window, the main agent aims
+to reduce the full prompt to 55% and measures it again. With an 8,192-token
+window, that means starting above 6,144 tokens and aiming for about 4,506.
+The original instructions, goal and unseen evidence take priority over the target.
 
-```mermaid
-flowchart TD
-    Result["New tool result"] --> Cap["Keep up to 10,000 characters inline"]
-    Cap --> Budget{"Within the 85% prompt budget?"}
-    Budget -->|Yes| Next["Next model call"]
-    Budget -->|No| Strip["Shorten older results to 300 characters"]
-    Strip --> Fit["Remove inline output oldest first as needed"]
-    Fit --> Check{"Fits now?"}
-    Check -->|Yes| Next
-    Check -->|No| Summary["Summarize earlier work without tools"]
-    Summary --> Keep["Keep system prompt, handoff and recent exchanges"]
-    Keep --> Next
-```
+1. [History management](context/history.py) shortens old results and large
+   successful edit arguments in the working copy. The terminal keeps the full trace.
+2. [Compaction](context/compact.py) budgets the recent exchanges after accounting
+   for the fixed prompt, tool schemas, reminders and a handoff of up to 512 tokens.
+   Tool calls stay paired with results. If the summary fails, the trimmed history
+   remains available. If still over the trigger, the agent can move large new
+   outputs to `workspace/.tmp/` until the request ends.
+3. The generation limit is `num_ctx - estimated_prompt - safety_margin`.
+   The margin is 1/16 of the window, capped at 512 tokens. For example,
+   an 8,192-token window with a 5,092-token prompt allows 2,588 output tokens.
+   If fewer than 128 remain, the agent explains the stop without sending
+   an oversized request.
 
-Oversized results are saved under `workspace/.tmp/` for the current request.
-The agent can use `sed` or `grep` to inspect the rest. [Compaction](compact.py)
-reserves roughly 35% of the window for recent exchanges and keeps tool calls
-with their results. The handoff records goals, decisions, changed files,
-current state and next steps. If summarization fails, the agent keeps the
-trimmed history. The current checklist is refreshed independently.
+The [stream reader](generation/stream.py) previews visible text and waits for
+the final chunk before dispatching tools. The terminal replaces estimates with
+the reported counts for that call. A truncated tool batch is discarded as a unit.
+
+If a plain answer reaches `done_reason="length"`, the [answer loop](generation/answer.py)
+keeps the draft in memory, summarizes older work and sends only the last 1,200
+characters of the draft alongside the goal and refreshed context. Up to three
+additional calls can finish the text with tools disabled. The agent stops with
+the available text and a reason if progress stalls, a structured response is
+cut off, or the budget runs out. Drafts last for one request.
+
+Run `uv run agent.py` for the plain terminal example. The separate `uv run llm.py`
+example still demonstrates a basic non-streaming request.
 
 ## Adding a skill
 
