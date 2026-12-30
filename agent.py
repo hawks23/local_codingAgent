@@ -8,12 +8,14 @@ from ollama import ChatResponse, Client
 
 from context.budget import PromptContext
 from context.history import ToolHistory
+from context.memory import project_instructions
 from context.prompt import SYSTEM_PROMPT
 from generation.answer import get_reply
 from subagents.manager import SubagentManager
 from tools.bash import BASH_TOOL, bash
 from tools.read_file import READ_FILE_TOOL, read_file
 from tools.read_skill import READ_SKILL_TOOL, SkillLibrary
+from tools.remember import REMEMBER_TOOL
 from tools.string_replace import STRING_REPLACE_TOOL, string_replace
 from tools.task import TASK_TOOL
 from tools.wait_for_agent import WAIT_FOR_AGENT_TOOL
@@ -29,7 +31,8 @@ client = Client(host=os.environ["OLLAMA_HOST"])
 CONTEXT_WINDOW = int(os.getenv("CONTEXT_WINDOW", "8192"))
 TOOLS = [
     BASH_TOOL, READ_FILE_TOOL, WRITE_FILE_TOOL,
-    WRITE_TODOS_TOOL, STRING_REPLACE_TOOL, READ_SKILL_TOOL, TASK_TOOL, WAIT_FOR_AGENT_TOOL,
+    WRITE_TODOS_TOOL, STRING_REPLACE_TOOL, READ_SKILL_TOOL, REMEMBER_TOOL,
+    TASK_TOOL, WAIT_FOR_AGENT_TOOL,
 ]
 
 
@@ -69,11 +72,12 @@ def run_agent(prompt: str, history: ToolHistory, manager: SubagentManager) -> Ch
     # Discover skills once so the system prompt stays stable across tool calls.
     skills = SkillLibrary()
     todos = TodoList()
-    system_prompt = f"{SYSTEM_PROMPT}\n\n{skills.prompt()}".strip()
+    system_prompt = f"{SYSTEM_PROMPT}\n\n{project_instructions()}\n\n{skills.prompt()}".strip()
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": prompt},
     ]
+    context = PromptContext(messages, history, manager)
     available_tools = {
         "bash": bash,
         "read_file": read_file,
@@ -81,11 +85,11 @@ def run_agent(prompt: str, history: ToolHistory, manager: SubagentManager) -> Ch
         "write_todos": todos.write_todos,
         "string_replace": string_replace,
         "read_skill": skills.read_skill,
+        "remember": context.memory.remember,
         "task": manager.spawn,
         "wait_for_agent": manager.wait_for_agent,
     }
 
-    context = PromptContext(messages, history, manager)
     while True:
         # A background report is new evidence, separate from the task acknowledgement.
         for report in manager.collect_results():

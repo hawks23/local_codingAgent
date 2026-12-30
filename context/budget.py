@@ -2,6 +2,7 @@
 
 from .compact import COMPACT_AT, COMPACT_TO, compact, summary_limit
 from .history import ToolHistory, estimate, shorten_edits
+from .memory import ProjectMemory
 from .progress import TaskProgress
 
 
@@ -10,6 +11,7 @@ class PromptContext:
         self.messages = messages
         self.history = history
         self.progress = TaskProgress()
+        self.memory = ProjectMemory(messages[1]["content"])
         self.manager = manager
         self.window = manager.window
         self.live_start = len(messages)

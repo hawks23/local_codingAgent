@@ -46,7 +46,9 @@ def stopped(draft: str, reason: str, response=None) -> ChatResponse:
 def prepare_call(context: PromptContext, tools, todos, tail: str):
     manager = context.manager
     progress = context.progress.prompt(manager.delivery_summary())
-    reminder = environment_reminder(todos.prompt(), manager.prompt(), progress)
+    reminder = environment_reminder(
+        todos.prompt(), manager.prompt(), progress, memory=context.memory.prompt()
+    )
     if not tail:
         manager.emit("progress", {"observations": progress, "todos": todos.items})
         return context.prepare([reminder], tools, continuing=False)

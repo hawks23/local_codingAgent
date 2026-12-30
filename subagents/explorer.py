@@ -1,6 +1,7 @@
 """Explore independent questions in private contexts and return short reports."""
 
 from context.history import ToolHistory, estimate
+from context.memory import project_instructions
 from generation.stream import complete_calls
 from tools.bash import BASH_TOOL, bash
 from tools.read_file import READ_FILE_TOOL, read_file
@@ -38,8 +39,9 @@ def task(description: str, client, model: str, window: int, emit, *, stop=None) 
     """Run one bounded exploration without access to the caller's messages or todos."""
     skills = SkillLibrary()
     history = ToolHistory()
+    system_prompt = f"{SYSTEM_PROMPT}\n\n{project_instructions()}\n\n{skills.prompt()}".strip()
     messages = [
-        {"role": "system", "content": f"{SYSTEM_PROMPT}\n\n{skills.prompt()}".strip()},
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": description},
     ]
     budget = int(window * PROMPT_FRACTION) - estimate(EXPLORER_TOOLS)

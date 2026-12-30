@@ -1,6 +1,7 @@
 # Local agent projects and the pinned Linux sandbox executables
 /workspace/
 /.sandbox-bin/
+/memory/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
