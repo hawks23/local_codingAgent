@@ -4,8 +4,9 @@ A terminal coding assistant that uses a local Ollama model to explore a
 codebase, edit files and run tests. You can follow each model call, inspect
 the exact tool results and watch independent investigations run in parallel.
 
-**Each prompt starts a fresh conversation.** Projects created in `workspace/`
-persist, so you can refer to them by path in a later prompt.
+**Each prompt starts a fresh conversation.** [Project instructions and saved
+notes](#project-instructions-and-memory) carry over, as do files in `workspace/`.
+To continue a task, name the project and describe what remains to be done.
 
 ## Quick start
 
@@ -52,14 +53,16 @@ request, **Ctrl+J** for a newline or **Ctrl+Q** to quit.
 ## How a request runs
 
 The [terminal](front-end/request.py) starts a separate process for each
-prompt. The [agent loop](agent.py) loads skill descriptions once, then
-appends a fresh [environment reminder](context/reminder.py), checklist and active
-subagent status to each model request. Only complete tool batches run. A
+prompt. The [agent loop](agent.py) loads project instructions, skill descriptions
+and the local memory index at startup. Before each main model call, it rebuilds
+the [reminder](context/reminder.py) with the environment, saved topic paths,
+task progress, checklist and active subagents. Only complete tool batches run. A
 plain answer can span several calls once all reports have arrived.
 
 ```mermaid
 flowchart TD
-    UI["Terminal prompt"] --> Agent["Main agent"]
+    UI["Terminal prompt"] --> Load["Load AGENT.md, skills and memory index"]
+    Load --> Agent["Refresh main agent context"]
     Agent --> Budget{"Enough room after trimming?"}
     Budget -->|No| Stop["Show partial answer and reason"]
     Budget -->|Yes| Model["Stream from Ollama"]
@@ -75,9 +78,11 @@ flowchart TD
     Wait --> Agent
     Decision -->|Yes| Dispatch["Tool dispatcher"]
     Dispatch --> Files["Sandboxed shell and files"]
+    Dispatch --> Memory["Validate a user quote and save a local note"]
     Dispatch --> Plan["Skills and checklist"]
     Dispatch --> Tasks["Background task manager"]
     Files --> Results["Tool results"]
+    Memory --> Results
     Plan --> Results
     Tasks -->|Immediate task ID| Results
     Tasks -->|Up to three workers| Workers["Read-only investigations"]
@@ -95,8 +100,70 @@ flowchart TD
 | `string_replace` | Apply an exact edit. A match must be unique unless all matches are requested. |
 | `write_todos` | Track milestones for complex requests. Each update replaces the full list. |
 | `read_skill` | Load instructions for a named skill on demand. |
+| `remember` | Save a short user quote under a stable topic for future requests. |
 | `task` | Start a background investigation and get a task ID immediately. |
 | `wait_for_agent` | Wait for a specific task ID or `all` when further work depends on the findings. |
+
+## Project instructions and memory
+
+| What you want to keep | Where it lives | Who receives it |
+| --- | --- | --- |
+| Shared coding and testing conventions | [AGENT.md](AGENT.md), tracked by Git | Main agent and explorers at startup |
+| Local preferences, corrections and decisions | `memory/`, ignored by Git | Main agent gets topic paths and reads matching notes on demand |
+| Current goal, checklist and tool history | Running request | Main agent for this request only |
+
+### Set project rules
+
+Edit [AGENT.md](AGENT.md) to set coding conventions, build commands and other
+instructions for this repository. The main agent and explorers load the first
+3,000 characters when they start. Keep the most important rules first. The
+file is optional. A missing, unreadable or symlinked file is skipped.
+
+### Save and recall a preference
+
+Try these two requests in separate conversations.
+
+> Remember this preference. I prefer short, runnable examples when learning Python.
+
+> Explain Python generators using my preferred example style.
+
+On the first request, the main model can call [`remember`](tools/remember.py)
+with a topic such as `python-examples` and an exact quote from your prompt.
+The [memory code](context/memory.py) checks the quote and topic before saving.
+The model chooses what to save during its normal tool loop. Look for
+`Remembered python-examples in ../memory/python-examples.md` in the tool
+trace to confirm the save. The topic name may vary.
+
+The local `memory/` directory is ignored by Git and shared by all projects
+in this checkout. Only the main agent has the memory tool. It can write
+one topic file and refresh the generated index outside the sandbox.
+Shell and file tools retain their usual sandbox permissions.
+
+```text
+memory/
+├── MEMORY.md            Generated links to saved topics
+└── python-examples.md   The user's words about examples
+```
+
+On the second request, the main agent sees `../memory/python-examples.md`
+in `<memory_index>` and can use `read_file` to retrieve the quote. Only the
+paths count toward the reminder budget. A note enters the conversation when
+the agent reads it. The index is refreshed in the reminder after compaction.
+The current request and project instructions take priority over saved notes.
+
+### Review, correct or forget a note
+
+- **Review** the Markdown files in `memory/`. The generated `MEMORY.md` lists
+  up to 24 topics, most recently saved first. Each note holds one exact,
+  printable excerpt of up to 400 characters from a single user prompt.
+- **Correct** a preference by asking the agent to reuse its topic. This
+  replaces the previous quote, even when the index is full.
+- **Forget** a preference by deleting its topic file before the next request.
+  The agent skips missing files and drops stale links on the next save.
+  When all 24 slots are occupied, remove a note before adding a new topic.
+
+Keep secrets out of notes. The credential check catches only common patterns.
+The files are plain text and any process with read access can inspect them.
 
 ## Sandbox boundaries
 
@@ -110,7 +177,7 @@ Codex, so update the pinned release, digests and permission profile together.
 The launcher in [tools/sandbox.py](tools/sandbox.py) adapts the
 [Codex workspace-write profile](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/protocol/src/permissions.rs#L1030-L1076).
 
-- Shell and file tools start in `workspace/`. This is the main agent's only
+- Shell and file tools start in `workspace/`. This is their only
   writable directory. Its top-level `.git`, `.agents`, `.codex` and `.aws` paths
   are protected. The agent can inspect its own source via `../agent.py`.
 - `TMPDIR` points to `workspace/.tmp/`. Scratch files persist until removed.
@@ -121,8 +188,8 @@ The launcher in [tools/sandbox.py](tools/sandbox.py) adapts the
 - Tool networking and Windows interop are restricted. If the sandbox fails
   to start, the tool reports an error. There is no unsandboxed retry.
 
-The local `.env`, the installed executables in `.sandbox-bin/` and everything
-under `workspace/` are ignored by Git. Back up generated projects separately.
+Git ignores `.env`, `.sandbox-bin/`, `memory/` and `workspace/`. Back up
+generated projects and any local notes you want to keep separately.
 
 ## Parallel exploration
 
@@ -249,6 +316,11 @@ uv run python -m unittest discover -s tests -v
 The tests use scripted model replies and disposable workspaces. The live
 sandbox checks require Linux and verify workspace writes, read-only subagents,
 protected paths and network restrictions. They are skipped on other platforms.
+
+To check project instructions and memory alone, run
+`uv run python -m unittest tests.test_memory -v`. The [memory tests](tests/test_memory.py)
+use a temporary directory to check recall across requests, corrections,
+compaction, rejected saves and recovery from an interrupted write.
 
 This project follows the [NeuralCode tutorial](https://github.com/avbiswas/neural-code)
 and adapts its agent loop, history management and exploration model for Ollama.

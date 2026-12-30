@@ -10,6 +10,8 @@ uv run python -m front-end
 Type a prompt or select a suggested prompt to edit it before sending.
 Each submission calls `agent.generate()` with a fresh conversation.
 Earlier replies stay on screen for reference until you clear them or quit.
+The agent can still use [project instructions and local notes](../README.md#project-instructions-and-memory).
+Clearing the transcript leaves saved notes on disk.
 
 | Key | Action |
 | --- | --- |
@@ -45,6 +47,10 @@ and read paths, recent command outcomes and subagent report counts. The same
 panel updates in place. If a command fails, its last error line stays visible
 across compaction until the command succeeds or newer failures displace it.
 This record belongs to one request.
+
+To check what carries over, look for a successful `remember` tool result.
+It shows the saved topic and path. In a later request, a `read_file` call
+under `../memory/` shows which note the agent retrieved.
 
 ## Reading parallel investigations
 
